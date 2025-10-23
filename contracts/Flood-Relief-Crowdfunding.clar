@@ -351,3 +351,103 @@
         (ok campaign-id)
     )
 )
+
+(define-trait sip010-transfer-3
+  ((transfer (uint principal principal) (response bool uint))))
+
+(define-trait sip010-transfer-4
+  ((transfer (uint principal principal (optional (buff 34))) (response bool uint))))
+
+(define-data-var ft-admin principal tx-sender)
+
+(define-map ft-total { token: principal } { amount: uint })
+(define-map ft-donated { token: principal, donor: principal } { amount: uint })
+
+(define-read-only (get-ft-admin)
+  (var-get ft-admin)
+)
+
+(define-public (set-ft-admin (new principal))
+  (begin
+    (asserts! (is-eq tx-sender (var-get ft-admin)) (err u403))
+    (var-set ft-admin new)
+    (ok true)
+  )
+)
+
+(define-read-only (get-ft-total (token principal))
+  (match (map-get? ft-total {token: token}) data (get amount data) u0)
+)
+
+(define-read-only (get-ft-donated (token principal) (donor principal))
+  (match (map-get? ft-donated {token: token, donor: donor}) data (get amount data) u0)
+)
+
+(define-private (ft-update (token principal) (donor principal) (amount uint))
+  (let (
+        (prev-total (match (map-get? ft-total {token: token}) data (get amount data) u0))
+        (prev-donor (match (map-get? ft-donated {token: token, donor: donor}) data (get amount data) u0))
+       )
+    (begin
+      (map-set ft-total {token: token} {amount: (+ prev-total amount)})
+      (map-set ft-donated {token: token, donor: donor} {amount: (+ prev-donor amount)})
+      true
+    )
+  )
+)
+
+(define-public (donate-ft-3 (token <sip010-transfer-3>) (amount uint))
+  (let ((sender tx-sender))
+    (begin
+      (asserts! (> amount u0) (err u400))
+      (let ((res (as-contract (contract-call? token transfer amount sender tx-sender))))
+        (match res okv
+          (begin
+            (ft-update (contract-of token) sender amount)
+            (ok okv)
+          )
+          errv
+          (err errv)
+        )
+      )
+    )
+  )
+)
+
+(define-public (donate-ft-4 (token <sip010-transfer-4>) (amount uint) (memo (optional (buff 34))))
+  (let ((sender tx-sender))
+    (begin
+      (asserts! (> amount u0) (err u400))
+      (let ((res (as-contract (contract-call? token transfer amount sender tx-sender memo))))
+        (match res okv
+          (begin
+            (ft-update (contract-of token) sender amount)
+            (ok okv)
+          )
+          errv
+          (err errv)
+        )
+      )
+    )
+  )
+)
+
+(define-public (withdraw-ft-3 (token <sip010-transfer-3>) (to principal) (amount uint))
+  (begin
+    (asserts! (is-eq tx-sender (var-get ft-admin)) (err u403))
+    (asserts! (> amount u0) (err u400))
+    (let ((res (as-contract (contract-call? token transfer amount tx-sender to))))
+      (match res okv (ok okv) errv (err errv))
+    )
+  )
+)
+
+(define-public (withdraw-ft-4 (token <sip010-transfer-4>) (to principal) (amount uint) (memo (optional (buff 34))))
+  (begin
+    (asserts! (is-eq tx-sender (var-get ft-admin)) (err u403))
+    (asserts! (> amount u0) (err u400))
+    (let ((res (as-contract (contract-call? token transfer amount tx-sender to memo))))
+      (match res okv (ok okv) errv (err errv))
+    )
+  )
+)

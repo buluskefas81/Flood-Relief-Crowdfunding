@@ -11,6 +11,7 @@
 (define-constant ERR-CAMPAIGN-ACTIVE (err u1008))
 (define-constant ERR-GOAL-REACHED (err u1009))
 (define-constant ERR-REFUND-FAILED (err u1010))
+(define-constant ERR-CAMPAIGN-PAUSED (err u1011))
 
 (define-data-var campaign-counter uint u0)
 (define-data-var emergency-mode bool false)
@@ -26,6 +27,7 @@
         raised-amount: uint,
         end-block: uint,
         is-active: bool,
+        is-paused: bool,
         is-emergency: bool,
         beneficiary: principal,
     }
@@ -127,6 +129,13 @@
     )
 )
 
+(define-read-only (is-campaign-paused (campaign-id uint))
+    (match (get-campaign campaign-id)
+        data (get is-paused data)
+        false
+    )
+)
+
 (define-public (create-campaign
         (title (string-ascii 64))
         (description (string-ascii 256))
@@ -149,6 +158,7 @@
             raised-amount: u0,
             end-block: end-block,
             is-active: true,
+            is-paused: false,
             is-emergency: is-emergency,
             beneficiary: beneficiary,
         })
@@ -187,6 +197,7 @@
             ))
         )
         (asserts! (get is-active campaign-data) ERR-CAMPAIGN-ENDED)
+        (asserts! (not (get is-paused campaign-data)) ERR-CAMPAIGN-PAUSED)
         (asserts! (not (is-campaign-ended campaign-id)) ERR-CAMPAIGN-ENDED)
         (asserts! (> amount u0) ERR-INVALID-AMOUNT)
 
@@ -349,6 +360,34 @@
             (merge campaign-data { is-active: false })
         )
         (ok campaign-id)
+    )
+)
+
+(define-public (pause-campaign (campaign-id uint))
+    (let ((campaign-data (unwrap! (get-campaign campaign-id) ERR-CAMPAIGN-NOT-FOUND)))
+        (asserts! (is-eq tx-sender (get organizer campaign-data))
+            ERR-NOT-AUTHORIZED
+        )
+        (asserts! (get is-active campaign-data) ERR-CAMPAIGN-ENDED)
+        (asserts! (not (is-campaign-ended campaign-id)) ERR-CAMPAIGN-ENDED)
+        (map-set campaigns { campaign-id: campaign-id }
+            (merge campaign-data { is-paused: true })
+        )
+        (ok true)
+    )
+)
+
+(define-public (resume-campaign (campaign-id uint))
+    (let ((campaign-data (unwrap! (get-campaign campaign-id) ERR-CAMPAIGN-NOT-FOUND)))
+        (asserts! (is-eq tx-sender (get organizer campaign-data))
+            ERR-NOT-AUTHORIZED
+        )
+        (asserts! (get is-active campaign-data) ERR-CAMPAIGN-ENDED)
+        (asserts! (not (is-campaign-ended campaign-id)) ERR-CAMPAIGN-ENDED)
+        (map-set campaigns { campaign-id: campaign-id }
+            (merge campaign-data { is-paused: false })
+        )
+        (ok true)
     )
 )
 
